@@ -1,0 +1,227 @@
+migrateLegacyApiKey();
+}
+
+// Clean up legacy plaintext keys as soon as this module loads.
+migrateLegacyApiKey();
+
+// Returns '' when unset, so a keyless local server keeps working unchanged.
+export const getApiKey = (): string => {
+  if (_serverApiKey) return _serverApiKey;
+  if (import.meta.env.VITE_OPENJARVIS_API_KEY) {
+    return import.meta.env.VITE_OPENJARVIS_API_KEY as string;
+  }
+  return '';
+};
+
+// Build request headers with the Bearer Authorization token when a local key
+// is configured, merging any caller-supplied headers. Adds no Authorization
+// header when no key is set, so keyless local dev is byte-for-byte unchanged.
+export const authHeaders = (
+  extra: Record<string, string> = {},
+): Record<string, string> => {
+  const key = getApiKey();
+  const h: Record<string, string> = key
+    ? { ...extra, Authorization: `Bearer ${key}` }
+    : { ...extra };
+  // Owner lock: prove this window is the owner's so owner-only actions run.
+  const owner =
+    typeof localStorage !== 'undefined' ? localStorage.getItem('ultron.owner') : '';
+  if (owner) h['X-Ultron-Owner'] = owner;
+  // Phone link (Android app only): lets the paired phone reach the PC (lib/phone.ts).
+  const phone = getPhonePairKey();
+  if (phone) h['X-Ultron-Phone'] = phone;
+  return h;
+};
+
+// Centralized fetch for the local server: prepends getBase() and injects the
+// Bearer auth header (when a key is set) on every call. Using this everywhere
+// guarantees no /v1 or /api request is sent without auth — the bug in #266 was
+// that direct fetch() calls omitted the header and 401'd. `path` is the
+// server-relative path (e.g. "/v1/savings").
+export const apiFetch = (
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> => {
+  const headers = authHeaders(
+    (init.headers as Record<string, string> | undefined) ?? {},
+  );
+  return fetch(`${getBase()}${path}`, { ...init, headers });
+};
+
+async function tauriInvoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  const apiUrl = getBase();
+  return invoke<T>(command, { apiUrl, ...args });
+}
+
+// ---------------------------------------------------------------------------
+// Setup status (desktop only)
+// ---------------------------------------------------------------------------
+
+export interface SetupStatus {
+  phase: string;
+  detail: string;
+  ollama_ready: boolean;
+  server_ready: boolean;
+  model_ready: boolean;
+  error: string | null;
+  source: 'unconfigured' | 'ollama' | 'custom';
+  requires_source: boolean;
+}
+
+export async function getSetupStatus(): Promise<SetupStatus | null> {
+  if (!isTauri()) return null;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<SetupStatus>('get_setup_status');
+  } catch {
+    return null;
+  }
+}
+
+/** Start desktop services after an inference source has been persisted. */
+export async function startBackend(): Promise<void> {
+  if (!isTauri()) throw new Error('The desktop backend is available in the desktop app only.');
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke<void>('start_backend');
+  } catch (e: any) {
+    throw new Error(e?.message ?? e ?? 'Failed to start the desktop backend');
+  }
+}
+
+/** Stop an in-flight setup and return the desktop to its inert source chooser. */
+export async function resetInferenceSource(): Promise<void> {
+  if (!isTauri()) throw new Error('Inference setup recovery is available in the desktop app only.');
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke<void>('reset_inference_source');
+  } catch (e: any) {
+    throw new Error(e?.message ?? e ?? 'Failed to reset inference setup');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// API functions
+// ---------------------------------------------------------------------------
+
+export async function fetchModels(): Promise<ModelInfo[]> {
+  if (isTauri()) {
+    try {
+      const result = await tauriInvoke<{ data?: ModelInfo[] }>('fetch_models');
+      return result?.data || [];
+    } catch {
+      // Fall through to fetch
+    }
+  }
+  const res = await apiFetch(`/v1/models`);
+  if (!res.ok) throw new Error(`Failed to fetch models: ${res.status}`);
+  const data = await res.json();
+  return data.data || [];
+}
+
+export async function fetchRecommendedModel(): Promise<{ model: string; reason: string }> {
+  const res = await apiFetch(`/v1/recommended-model`);
+  if (!res.ok) return { model: '', reason: 'Failed to fetch' };
+  return res.json();
+}
+
+export async function pullModel(modelName: string): Promise<void> {
+  // In Tauri, go through the Rust backend directly (avoids CORS / timeout
+  // issues with long model downloads via fetch).
+  if (isTauri()) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('pull_ollama_model', { modelName });
+      return;
+    } catch (e: any) {
+      throw new Error(e?.message || e || 'Download failed');
+    }
+  }
+  const res = await apiFetch(`/v1/models/pull`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: modelName }),
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => res.statusText);
+    throw new Error(`Failed to pull model: ${detail}`);
+  }
+}
+
+export async function deleteModel(modelName: string): Promise<void> {
+  if (isTauri()) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('delete_ollama_model', { modelName });
+      return;
+    } catch (e: any) {
+      throw new Error(e?.message || e || 'Delete failed');
+    }
+  }
+  const res = await apiFetch(`/v1/models/${encodeURIComponent(modelName)}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => res.statusText);
+    throw new Error(`Failed to delete model: ${detail}`);
+  }
+}
+
+const _CLOUD_PREFIXES = ['gpt-', 'o1-', 'o3-', 'o4-', 'claude-', 'gemini-', 'openrouter/'];
+
+export async function preloadModel(modelName: string, owner?: string): Promise<void> {
+  // Cloud models don't need Ollama preloading
+  if (owner === 'litellm' || _CLOUD_PREFIXES.some(p => modelName.startsWith(p))) {
+    return;
+  }
+  // Trigger Ollama to load the model into memory (empty prompt, no generation).
+  const ollamaUrl = 'http://127.0.0.1:11434';
+  try {
+    const res = await fetch(`${ollamaUrl}/api/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: modelName, prompt: '', keep_alive: '5m' }),
+      signal: AbortSignal.timeout(120_000),
+    });
+    if (!res.ok) throw new Error(`Preload failed: ${res.status}`);
+  } catch (e: any) {
+    if (e.name === 'TimeoutError') throw new Error('Model load timed out (120s)');
+    throw e;
+  }
+}
+
+export async function fetchSavings(): Promise<SavingsData> {
+  const res = await apiFetch(`/v1/savings`);
+  if (!res.ok) throw new Error(`Failed to fetch savings: ${res.status}`);
+  return res.json();
+}
+
+export async function fetchServerInfo(): Promise<ServerInfo> {
+  const res = await apiFetch(`/v1/info`);
+  if (!res.ok) throw new Error(`Failed to fetch server info: ${res.status}`);
+  return res.json();
+}
+
+/** The active brain + local model wiring, for an error report's Diagnostics section. */
+export async function fetchUltronDiagnostics(): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await apiFetch('/v1/ultron/diagnostics');
+    if (!res.ok) return null;
+    const data: unknown = await res.json();
+    return data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
+  } catch {
+    return null; // a report must never fail because the diagnostics call did
+  }
+}
+
+export async function checkHealth(): Promise<boolean> {
+  if (isTauri()) {
+    try {
+      await tauriInvoke('check_health', { apiUrl: getBase() });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  // In the browser, hit /health rela
