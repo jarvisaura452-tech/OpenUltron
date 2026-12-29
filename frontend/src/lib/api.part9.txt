@@ -1,0 +1,131 @@
+xport interface ToolInfo {
+  name: string;
+  description: string;
+  category: string;
+  source: 'tool' | 'channel';
+  requires_credentials: boolean;
+  credential_keys: string[];
+  configured: boolean;
+}
+
+export async function fetchAvailableTools(): Promise<ToolInfo[]> {
+  const res = await apiFetch(`/v1/tools`);
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  const data = await res.json();
+  return data.tools || [];
+}
+
+export async function saveToolCredentials(
+  toolName: string,
+  credentials: Record<string, string>,
+): Promise<void> {
+  const res = await apiFetch(`/v1/tools/${toolName}/credentials`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(credentials),
+  });
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+}
+
+export async function fetchToolCredentialStatus(
+  toolName: string,
+): Promise<Record<string, boolean>> {
+  const res = await apiFetch(`/v1/tools/${toolName}/credentials/status`);
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  return await res.json();
+}
+
+export async function deleteToolCredential(
+  toolName: string,
+  keyName: string,
+): Promise<void> {
+  const res = await apiFetch(
+    `/v1/tools/${encodeURIComponent(toolName)}/credentials/${encodeURIComponent(keyName)}`,
+    { method: 'DELETE' },
+  );
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+}
+
+export interface AgentTraceDetail {
+  id: string;
+  agent: string;
+  outcome: string;
+  duration: number;
+  started_at: number;
+  steps: Array<{
+    step_type: string;
+    input: unknown;
+    output: string;
+    duration: number;
+    metadata: Record<string, unknown>;
+  }>;
+}
+
+export async function fetchLearningLog(agentId: string): Promise<LearningLogEntry[]> {
+  const res = await apiFetch(`/v1/managed-agents/${agentId}/learning`);
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  const data = await res.json();
+  return data.learning_log || [];
+}
+
+export async function triggerLearning(agentId: string): Promise<void> {
+  const res = await apiFetch(`/v1/managed-agents/${agentId}/learning/run`, { method: 'POST' });
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+}
+
+export async function fetchAgentTraces(agentId: string, limit = 20): Promise<AgentTrace[]> {
+  const res = await apiFetch(`/v1/managed-agents/${agentId}/traces?limit=${limit}`);
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  const data = await res.json();
+  return data.traces || [];
+}
+
+export async function fetchAgentTrace(agentId: string, traceId: string): Promise<AgentTraceDetail> {
+  const res = await apiFetch(`/v1/managed-agents/${agentId}/traces/${traceId}`);
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  return res.json();
+}
+
+// ---------------------------------------------------------------------------
+// Leaderboard savings submission (Supabase)
+// ---------------------------------------------------------------------------
+
+export interface SavingsSubmission {
+  anon_id: string;
+  display_name: string;
+  email: string;
+  total_calls: number;
+  total_tokens: number;
+  dollar_savings: number;
+  energy_wh_saved: number;
+  flops_saved: number;
+  token_counting_version?: number;
+}
+
+export async function submitSavings(_data: SavingsSubmission): Promise<boolean> {
+  // Leaderboard upload removed: no name/email/usage is sent to any external service.
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// Memory
+// ---------------------------------------------------------------------------
+
+export interface MemorySearchResult {
+  content: string;
+  score: number;
+  metadata: Record<string, unknown>;
+}
+
+export interface MemoryStats {
+  entries: number;
+  backend: string;
+  [key: string]: unknown;
+}
+
+export interface MemoryConfig {
+  backend: string;
+  // Set by the server when the native `openjarvis_rust` extension is missing,
+  // so the UI can show the real cause instead of a healthy-looking config.
+  available?: boolean;
+  d
