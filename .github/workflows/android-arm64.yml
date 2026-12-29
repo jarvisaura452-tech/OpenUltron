@@ -1,0 +1,127 @@
+name: Android ARM64 APK
+
+# Builds the phone app in android/ (Tauri 2 + Kotlin plugins) for arm64-v8a.
+# It follows android/README.md and the checked-in Gradle project in
+# android/src-tauri/gen/android: AGP 9.3.1, Gradle 9.6.1 (wrapper), Kotlin 2.4.21,
+# compileSdk/targetSdk 37, minSdk 24, NDK 27.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - 'android/**'
+      - '.github/workflows/android-arm64.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - 'android/**'
+      - '.github/workflows/android-arm64.yml'
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'debug or release'
+        required: false
+        default: 'debug'
+        type: choice
+        options: [debug, release]
+
+concurrency:
+  group: android-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-arm64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make the Gradle wrapper executable
+        run: chmod +x android/src-tauri/gen/android/gradlew
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Use the npm version the project asks for
+        run: npm install -g npm@11.19.0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Set up Rust and the Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Set up the Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform 37.0, build tools and NDK 27
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          # The SDK repository names API 37 as "platforms;android-37.0" (there is no
+          # "platforms;android-37" package). Build tools 37.0.0 and NDK 27.0.12077973
+          # are the exact package names published by Google.
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "platform-tools" "ndk;27.0.12077973"
+          # Keep the legacy folder name as a fallback for tooling that looks for android-37.
+          if [ -d "$ANDROID_SDK_ROOT/platforms/android-37.0" ] && [ ! -e "$ANDROID_SDK_ROOT/platforms/android-37" ]; then
+            ln -s "$ANDROID_SDK_ROOT/platforms/android-37.0" "$ANDROID_SDK_ROOT/platforms/android-37"
+          fi
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.0.12077973" >> "$GITHUB_ENV"
+
+      - name: Check the build files match the installed SDK
+        run: |
+          grep -n "compileSdk\|targetSdk\|minSdk" android/src-tauri/gen/android/app/build.gradle.kts
+          ls "$ANDROID_SDK_ROOT/platforms" "$ANDROID_SDK_ROOT/build-tools" "$ANDROID_SDK_ROOT/ndk"
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build the frontend for Tauri
+        working-directory: frontend
+        run: npm run build:tauri
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: 'android/src-tauri -> target'
+
+      - name: Build the ARM64 APK
+        working-directory: android
+        run: |
+          if [ "${{ github.event.inputs.build_type }}" = "release" ]; then
+            ../frontend/node_modules/.bin/tauri android build --apk --target aarch64
+          else
+            ../frontend/node_modules/.bin/tauri android build --apk --debug --target aarch64
+          fi
+
+      - name: Collect the APK
+        run: |
+          mkdir -p out
+          find android/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -exec cp {} out/ \;
+          ls -lh out
+          sha256sum out/*.apk > out/SHA256SUMS.txt
+          cat out/SHA256SUMS.txt
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ultron-android-arm64-${{ github.event.inputs.build_type || 'debug' }}
+          path: out/
+          if-no-files-found: error
