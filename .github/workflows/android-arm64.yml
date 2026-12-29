@@ -106,7 +106,7 @@ jobs:
       - name: Reassemble api.ts from parts
         working-directory: frontend/src/lib
         run: |
-          cat api.part*.txt > api.ts
+          cat api.part1.txt api.part2.txt api.part3.txt api.part4.txt api.part5.txt api.part6.txt api.part7.txt api.part8.txt api.part9.txt api.part10.txt api.part11.txt > api.ts
           wc -c api.ts
           grep -c "export function setApiKey" api.ts
 
