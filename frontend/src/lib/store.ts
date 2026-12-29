@@ -573,7 +573,7 @@ export const useAppStore = create<AppState>((set, get) => {
     selectedAgentId: null,
 
     setManagedAgents: (agents) => set({ managedAgents: agents }),
-    setManagedAgentsLoading: (loading) => set({ managedAgentsLoading: loading }),
+    setManagedAgentsLoading: (loading: boolean) => set({ managedAgentsLoading: loading }),
     setSelectedAgentId: (id) => set({ selectedAgentId: id }),
 
     agentEvents: [],
@@ -587,11 +587,11 @@ export const useAppStore = create<AppState>((set, get) => {
     addLogEntry: (entry) => set((s) => ({
       logEntries: [...s.logEntries.slice(-499), entry],
     })),
-    clearLogs: () => set({ clearLogs: [] }),
+    clearLogs: () => set({ logEntries: [] }),
 
     // ── Model loading ───────────────────────────────────────────────
     modelLoading: false,
-    setModelLoading: (loading: boolean) => set({ modelLoading: loading }),
+    setModelLoading: (loading) => set({ modelLoading: loading }),
 
     // ── Opt-in sharing ──────────────────────────────────────────────
 
