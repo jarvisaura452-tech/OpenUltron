@@ -123,7 +123,7 @@ It builds on [OpenPhoneUse](https://github.com/joungminsung/OpenPhoneUse) (MIT):
 
 ## Build
 
-Needs JDK 17, the Android SDK (platform 35, NDK 27) and Rust's Android targets.
+Needs JDK 17, the Android SDK (platform 37.0, build-tools 37.0.0, NDK 27.0.12077973) and Rust's `aarch64-linux-android` target. The GitHub Actions workflow `.github/workflows/android-arm64.yml` installs all of them and builds the debug APK for ARM64.
 
 ```
 cd frontend && npm run build:tauri
