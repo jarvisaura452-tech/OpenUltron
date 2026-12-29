@@ -1,0 +1,128 @@
+         if (data === '[DONE]') {
+            currentEvent = undefined;
+            continue;
+          }
+          const evName = currentEvent;
+          currentEvent = undefined;
+
+          if (evName === 'tool_call_start') {
+            try {
+              const parsed = JSON.parse(data);
+              callbacks?.onToolCallStart?.({
+                tool: parsed.tool,
+                arguments: serializeToolCallArguments(parsed.arguments),
+              });
+            } catch {
+              /* skip */
+            }
+            continue;
+          }
+          if (evName === 'tool_call_end') {
+            try {
+              const parsed = JSON.parse(data);
+              callbacks?.onToolCallEnd?.({
+                tool: parsed.tool,
+                success: !!parsed.success,
+                latency: typeof parsed.latency === 'number' ? parsed.latency : 0,
+                result: parsed.result,
+              });
+            } catch {
+              /* skip */
+            }
+            continue;
+          }
+
+          try {
+            const chunk = JSON.parse(data);
+            // Deep-research branch still uses tool_progress in a data chunk
+            const toolProgress = chunk.choices?.[0]?.tool_progress;
+            if (toolProgress) {
+              callbacks?.onProgress?.(toolProgress);
+            }
+            const delta = chunk.choices?.[0]?.delta?.content || '';
+            if (delta) {
+              fullContent += delta;
+              callbacks?.onContentDelta?.(delta, fullContent);
+            }
+            if (chunk.usage) lastUsage = chunk.usage;
+            if (chunk.telemetry) lastTelemetry = chunk.telemetry;
+          } catch {
+            /* skip malformed chunks */
+          }
+        }
+      }
+    } catch { /* stream ended */ }
+
+    callbacks?.onDone?.(fullContent, lastUsage, lastTelemetry);
+
+    return {
+      id: '',
+      agent_id: agentId,
+      direction: 'agent_to_user',
+      content: fullContent,
+      mode,
+      status: 'delivered',
+      created_at: Date.now() / 1000,
+    };
+  }
+
+  return res.json();
+}
+
+/**
+ * Ask the agent a question by triggering an ad-hoc run.
+ *
+ * Posts the question as an `immediate`, non-streamed message — the backend
+ * stores it and spawns a real agent tick (`execute_tick`) that consumes it as
+ * the run's input (tools, trace, and all), rather than a raw one-shot chat.
+ * Returns immediately with the stored user message; progress is observed via
+ * the `/v1/agents/events` WebSocket and the resulting trace.
+ */
+export async function askAgent(agentId: string, content: string): Promise<AgentMessage> {
+  const res = await apiFetch(`/v1/managed-agents/${agentId}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...timeZoneHeaders() },
+    body: JSON.stringify({ content, mode: 'immediate', stream: false }),
+  });
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  return res.json();
+}
+
+export async function fetchAgentMessages(agentId: string): Promise<AgentMessage[]> {
+  const res = await apiFetch(`/v1/managed-agents/${agentId}/messages`);
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  const data = await res.json();
+  return data.messages || [];
+}
+
+export async function fetchErrorAgents(): Promise<ManagedAgent[]> {
+  const res = await apiFetch(`/v1/agents/errors`);
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  const data = await res.json();
+  return data.agents || [];
+}
+
+// ---------------------------------------------------------------------------
+// Agent Learning + Traces
+// ---------------------------------------------------------------------------
+
+export interface LearningLogEntry {
+  id: string;
+  agent_id: string;
+  event_type: string;
+  description: string;
+  data: Record<string, unknown>;
+  created_at: number;
+}
+
+export interface AgentTrace {
+  id: string;
+  outcome: string;
+  duration: number;
+  started_at: number;
+  steps: number;
+  error_message?: string;
+  metadata?: Record<string, unknown>;
+}
+
+e
