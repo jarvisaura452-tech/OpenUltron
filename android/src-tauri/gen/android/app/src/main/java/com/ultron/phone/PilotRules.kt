@@ -42,10 +42,10 @@ object PilotRules {
 
     /** Why no AI answered, from the last code one of them sent. */
     fun silent(code: Int): String = when (code) {
-        429, 402 -> "My AI's limit is used up for now. Try again later, or add another free key in Settings, AI and keys."
-        401, 403 -> "My AI key wasn't accepted. Please check it in Settings, AI and keys."
-        0 -> "None of my AIs answered. Try again in a moment." // no answer in time, or an empty one
-        else -> "None of my AIs answered (error $code). Try again in a moment."
+        429, 402 -> tr("My AI's limit is used up for now. Try again later, or add another free key in Settings, AI and keys.", "La limite de mon IA est atteinte pour l'instant. Réessayez plus tard, ou ajoutez une autre clé gratuite dans Paramètres, IA et clés.")
+        401, 403 -> tr("My AI key wasn't accepted. Please check it in Settings, AI and keys.", "Ma clé IA n'a pas été acceptée. Vérifiez-la dans Paramètres, IA et clés.")
+        0 -> tr("None of my AIs answered. Try again in a moment.", "Aucune de mes IA n'a répondu. Réessayez dans un instant.") // no answer in time, or an empty one
+        else -> tr("None of my AIs answered (error $code). Try again in a moment.", "Aucune de mes IA n'a répondu (erreur $code). Réessayez dans un instant.")
     }
 
     private val RESULT = Regex("""(?:=|\b(?:is|equals|shows?))\s*(-?\d[\d,.]*)""", RegexOption.IGNORE_CASE)
@@ -96,8 +96,8 @@ press enter"""
     data class Step(val cmd: String, val id: Int? = null, val text: String = "")
 
     private val LINE = Regex("""^(open|click|type|press|scroll|swipe|wait|done)\b\s*(.*)$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-    private val OPEN_TYPE = Regex("""^\s*type\b[^"]*"(?:[^"\\]|\\.)*$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-    private val QUOTED = Regex(""""((?:[^"\\]|\\.)*)"""")
+    private val OPEN_TYPE = Regex("""^\s*type\b[^\"]*\"(?:[^\"\\]|\\.)*$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val QUOTED = Regex("""\"((?:[^\"\\]|\\.)*)\"""")
     private val NUM = Regex("""#(\d{1,4})""")
     private val KEYS = setOf("back", "home", "enter", "notifications")
 
@@ -170,12 +170,12 @@ press enter"""
     private val RISKY = Regex(
         """\b(delete|remove|erase|clear all|format|uninstall|install|update|send|post|publish|submit|reply|share|tweet|forward|buy|pay|purchase|""" +
             """order|checkout|check out|subscribe|unsubscribe|donate|book|transfer|withdraw|deposit|confirm|accept|agree|allow|grant|""" +
-            """approve|call|dial|block|report|reset|sign out|log ?out|turn off|disable|power off|restart)\b|भेज|हटा|मिटा|खरीद|भुगतान|कॉल""",
+            """approve|call|dial|block|report|reset|sign out|log ?out|turn off|disable|power off|restart|supprimer|supprime|effacer|envoyer|envoie|publier|publie|poster|partager|partage|acheter|achète|payer|paie|commander|réserver|réserve|abonner|souscrire|désabonner|donner|transférer|retirer|déposer|confirmer|confirme|valider|valide|accepter|accepte|autoriser|autorise|approuver|approuve|appeler|appelle|composer|bloquer|bloque|signaler|signale|répondre|réponds|commenter|réinitialiser|déconnecter|déconnexion|redémarrer|télécharger|installer|désactiver|mettre à jour|fermer|quitter)\b|भेज|हटा|मिटा|खरीद|भुगतान|कॉल""",
         RegexOption.IGNORE_CASE,
     )
 
     // "Try 2 months for ₹0", "Start free trial": they sign you up, and it costs money later.
-    private val TRIAL = Regex("""\bfree trial\b|^\s*(try|get|start)\b.{0,25}(\bfree\b|\btrial\b|[₹$€£]\s?\d)""", RegexOption.IGNORE_CASE)
+    private val TRIAL = Regex("""\bfree trial\b|\bessai gratuit\b|^\s*(try|get|start|essayer|profiter)\b.{0,25}(\bfree\b|\btrial\b|\bgratuit\b|[₹$€£]\s?\d)""", RegexOption.IGNORE_CASE)
 
     // "Like Asha's post", "Comment on Asha's post": the post is the photo, not the act of posting.
     private val THEIR_POST = Regex("""\S+['’]s (post|update)\b""", RegexOption.IGNORE_CASE)

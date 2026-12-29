@@ -227,7 +227,7 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
             } catch (e: Throwable) {
                 if (stopped && onGpu) clearStrikes() // you stopped it, it didn't crash
                 Log.w("Ultron", "Gemma", e) // the engine's own words help nobody on screen
-                invoke.reject(if (stopped) "Stopped" else "Gemma couldn’t run on this phone. Close other apps and try again, or add a free AI key.")
+                invoke.reject(if (stopped) "Stopped" else "Gemma couldn't run on this phone. Close other apps and try again, or add a free AI key.")
             }
         }
     }
@@ -344,7 +344,7 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
                 gallery.openOutputStream(file)!!.use { it.write(png) }
                 invoke.resolve()
             } catch (e: Exception) {
-                Log.w("Ultron", "Saving the QR code", e)
+                Log.w("Ultron", "Saving the QR code failed: ${e.javaClass.simpleName}")
                 file?.let { gallery.delete(it, null, null) } // no empty picture in the gallery
                 invoke.reject("I couldn't save it. Take a screenshot instead.")
             }
@@ -399,7 +399,8 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
                     }
                     invoke.resolve(out)
                 } catch (e: Exception) {
-                    Log.w("Ultron", "Vault read", e)
+                    // Never log the exception message or data: only the class name.
+                    Log.w("Ultron", "Vault read failed: ${e.javaClass.simpleName}")
                     out.put("data", "")
                     invoke.resolve(out)
                 }
@@ -426,7 +427,7 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
                     }
                     invoke.resolve()
                 } catch (e: Exception) {
-                    Log.w("Ultron", "Vault write", e)
+                    Log.w("Ultron", "Vault write failed: ${e.javaClass.simpleName}")
                     invoke.reject(e.javaClass.simpleName)
                 }
             }
