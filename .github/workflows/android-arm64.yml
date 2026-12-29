@@ -102,13 +102,7 @@ jobs:
         working-directory: frontend
         run: |
           sed -i "s/setApiKey, //" src/pages/SettingsPage.tsx
-          python3 - <<'PYEOF'
-p='src/pages/SettingsPage.tsx'
-s=open(p).read()
-s=s.replace("              setApiKey(e.target.value);
-", "              try { const _s = JSON.parse(localStorage.getItem('openjarvis-settings')||'{}'); _s.apiKey = (e.target.value||'').trim(); localStorage.setItem('openjarvis-settings', JSON.stringify(_s)); } catch {}\n")
-open(p,'w').write(s)
-PYEOF
+          sed -i "s/              setApiKey(e.target.value);/              try { const _s = JSON.parse(localStorage.getItem('openjarvis-settings')||'{}'); _s.apiKey = (e.target.value||'').trim(); localStorage.setItem('openjarvis-settings', JSON.stringify(_s)); } catch {}\n/" src/pages/SettingsPage.tsx
 
       - name: Build the frontend for Tauri
         working-directory: frontend
