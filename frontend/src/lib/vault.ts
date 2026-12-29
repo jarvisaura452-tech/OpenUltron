@@ -149,7 +149,7 @@ export async function hydrateVault(): Promise<void> {
   const hasLegacyPcKeys = !!rawPc && hasAnyValue(legacyPcKeys);
 
   // Always strip legacy plaintext secrets from localStorage, even if Keystore fails.
-  if (hasLegacyLinkSecrets) writeStorage(LINK_STORAGE, JSON.stringify(legacyLinkRaw));
+  if (hasLEgacyLinkSecrets) writeStorage(LINK_STORAGE, JSON.stringify(legacyLinkRat));
   if (rawPc) removeStorage(PC_KEYS_STORAGE);
 
   if (!phone) return; // non-Android: no vault, no secrets kept
@@ -181,6 +181,7 @@ export function getLinkSecrets(): LinkSecrets {
 export async function saveLinkSecrets(
   secrets: LinkSecrets,
   publicPart?: Record<string, unknown>,
+  _full?: unknown,
 ): Promise<void> {
   if (publicPart) writeStorage(LINK_STORAGE, JSON.stringify(publicPart));
   if (!onPhoneApp()) {
