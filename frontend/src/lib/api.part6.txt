@@ -1,0 +1,117 @@
+export async function deleteManagedAgent(agentId: string): Promise<void> {
+  const res = await apiFetch(`/v1/managed-agents/${agentId}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+}
+
+export async function pauseManagedAgent(agentId: string): Promise<void> {
+  const res = await apiFetch(`/v1/managed-agents/${agentId}/pause`, { method: 'POST' });
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+}
+
+export async function resumeManagedAgent(agentId: string): Promise<void> {
+  const res = await apiFetch(`/v1/managed-agents/${agentId}/resume`, { method: 'POST' });
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+}
+
+export async function fetchAgentTasks(agentId: string): Promise<AgentTask[]> {
+  const res = await apiFetch(`/v1/managed-agents/${agentId}/tasks`);
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  const data = await res.json();
+  return data.tasks || [];
+}
+
+export async function createAgentTask(agentId: string, description: string): Promise<AgentTask> {
+  const res = await apiFetch(`/v1/managed-agents/${agentId}/tasks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ description }),
+  });
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  return res.json();
+}
+
+export async function fetchAgentChannels(agentId: string): Promise<ChannelBinding[]> {
+  const res = await apiFetch(`/v1/managed-agents/${agentId}/channels`);
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  const data = await res.json();
+  return data.bindings || [];
+}
+
+export async function bindAgentChannel(
+  agentId: string,
+  channelType: string,
+  config?: Record<string, unknown>,
+): Promise<ChannelBinding> {
+  const res = await apiFetch(`/v1/managed-agents/${agentId}/channels`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      channel_type: channelType,
+      config: config || {},
+      routing_mode: 'dedicated',
+    }),
+  });
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  return res.json();
+}
+
+export async function unbindAgentChannel(
+  agentId: string,
+  bindingId: string,
+): Promise<void> {
+  const res = await apiFetch(`/v1/managed-agents/${agentId}/channels/${bindingId}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+}
+
+// -- SendBlue auto-setup helpers ------------------------------------------
+
+export async function sendblueVerify(
+  apiKeyId: string,
+  apiSecretKey: string,
+): Promise<{ valid: boolean; numbers: string[]; raw: unknown }> {
+  const res = await apiFetch(`/v1/channels/sendblue/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ api_key_id: apiKeyId, api_secret_key: apiSecretKey }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(err.detail || `Verification failed: ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function sendblueRegisterWebhook(
+  apiKeyId: string,
+  apiSecretKey: string,
+  webhookUrl: string,
+): Promise<{ registered: boolean; status: number }> {
+  const res = await apiFetch(`/v1/channels/sendblue/register-webhook`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      api_key_id: apiKeyId,
+      api_secret_key: apiSecretKey,
+      webhook_url: webhookUrl,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(err.detail || `Webhook registration failed: ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function sendblueTest(
+  apiKeyId: string,
+  apiSecretKey: string,
+  fromNumber: string,
+  toNumber: string,
+): Promise<{ sent: boolean; status: number }> {
+  const res = await apiFetch(`/v1/channels/sendblue/test`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+ 
