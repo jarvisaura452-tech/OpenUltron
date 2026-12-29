@@ -1,0 +1,149 @@
+   detail = typeof body.detail === 'string' ? body.detail : '';
+    } catch {
+      // Keep the status-only message below when the body is not JSON.
+    }
+    throw new Error(detail || `Speech synthesis failed: ${res.status}`);
+  }
+  return res.blob();
+}
+
+export async function fetchTtsHealth(): Promise<TtsHealth> {
+  const res = await apiFetch(`/v1/speech/tts/health`);
+  if (!res.ok) return { available: false };
+  return res.json();
+}
+
+export async function fetchSpeechHealth(): Promise<SpeechHealth> {
+  if (isTauri()) {
+    try {
+      return await tauriInvoke<SpeechHealth>('speech_health');
+    } catch {
+      return { available: false };
+    }
+  }
+  const res = await apiFetch(`/v1/speech/health`);
+  if (!res.ok) return { available: false };
+  return res.json();
+}
+
+// ---------------------------------------------------------------------------
+// Agent Manager
+// ---------------------------------------------------------------------------
+
+export interface ManagedAgentConfig extends Record<string, unknown> {
+  schedule_type?: string;
+  schedule_value?: string | number;
+}
+
+export interface ManagedAgent {
+  id: string;
+  name: string;
+  agent_type: string;
+  config: ManagedAgentConfig;
+  status: 'idle' | 'running' | 'paused' | 'error' | 'archived' | 'needs_attention' | 'budget_exceeded' | 'stalled';
+  summary_memory: string;
+  created_at: number;
+  updated_at: number;
+  // Runtime stats
+  total_runs?: number;
+  total_cost?: number;
+  total_tokens?: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  last_run_at?: number | null;
+  // Budget
+  budget?: number;
+  // Learning
+  learning_enabled?: boolean;
+  // Live progress
+  current_activity?: string;
+}
+
+export interface AgentTask {
+  id: string;
+  agent_id: string;
+  description: string;
+  status: 'pending' | 'active' | 'completed' | 'failed';
+  progress: Record<string, unknown>;
+  findings: unknown[];
+  created_at: number;
+}
+
+export interface ChannelBinding {
+  id: string;
+  agent_id: string;
+  channel_type: string;
+  config: Record<string, unknown>;
+  session_id: string;
+  routing_mode: string;
+}
+
+export interface AgentTemplate {
+  id: string;
+  name: string;
+  description: string;
+  source: 'built-in' | 'user';
+  agent_type: string;
+  [key: string]: unknown;
+}
+
+export interface PersistedToolCall {
+  tool: string;
+  arguments: string;
+  result?: string;
+  success?: boolean;
+  latency?: number;
+}
+
+export interface AgentMessage {
+  id: string;
+  agent_id: string;
+  direction: 'user_to_agent' | 'agent_to_user';
+  content: string;
+  mode: 'immediate' | 'queued';
+  status: 'pending' | 'delivered' | 'responded';
+  created_at: number;
+  tool_calls?: PersistedToolCall[] | null;
+}
+
+export async function fetchManagedAgents(): Promise<ManagedAgent[]> {
+  const res = await apiFetch(`/v1/managed-agents`);
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  const data = await res.json();
+  return data.agents || [];
+}
+
+export async function fetchManagedAgent(agentId: string): Promise<ManagedAgent> {
+  const res = await apiFetch(`/v1/managed-agents/${agentId}`);
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  return res.json();
+}
+
+export async function createManagedAgent(body: {
+  name: string;
+  agent_type?: string;
+  template_id?: string;
+  config?: Record<string, unknown>;
+}): Promise<ManagedAgent> {
+  const res = await apiFetch(`/v1/managed-agents`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  return res.json();
+}
+
+export async function updateManagedAgent(
+  agentId: string,
+  body: Partial<{ name: string; agent_type: string; config: Record<string, unknown> }>,
+): Promise<ManagedAgent> {
+  const res = await apiFetch(`/v1/managed-agents/${agentId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`Failed: ${res.status}`);
+  return res.json();
+}
+
