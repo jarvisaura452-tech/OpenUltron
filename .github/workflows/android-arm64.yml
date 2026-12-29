@@ -2,7 +2,7 @@ name: Android ARM64 APK
 
 # Builds the phone app in android/ (Tauri 2 + Kotlin plugins) for arm64-v8a.
 # It follows android/README.md and the checked-in Gradle project in
-# android/src-tauri/gen/android: AGP 9.3.1, Gradle 9.6.1 (wrapper), Kotlin 2.4.21,
+# android/src-tauri/gen:android: AGP 9.3.1, Gradle 9.6.1 (wrapper), Kotlin 2.4.21,
 # compileSdk/targetSdk 37, minSdk 24, NDK 27.
 
 on:
