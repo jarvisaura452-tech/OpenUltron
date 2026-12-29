@@ -105,5 +105,4 @@ export function migrateLegacyApiKey(): void {
 /** Set the local server key for this session (memory only; nothing is persisted). */
 export function setApiKey(key: string): void {
   _serverApiKey = key.trim();
-  migrateLegacyApiKey();
-}
+  migrateLegacyApiKey(
