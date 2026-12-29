@@ -1,0 +1,130 @@
+    } catch {
+      fromVault = {};
+    }
+  }
+
+  const legacyLinkRaw = safeParse<Record<string, unknown>>(readStorage(LINK_STORAGE));
+  const legacyLinkSecrets: LinkSecrets = {};
+  let hasLegacyLinkSecrets = false;
+  for (const k of LINK_SECRET_KEYS) {
+    const val = legacyLinkRaw[k];
+    if (typeof val === 'string' && val) {
+      legacyLinkSecrets[k] = val;
+      hasLegacyLinkSecrets = true;
+    }
+    delete legacyLinkRaw[k];
+  }
+  const rawPc = readStorage(PC_KEYS_STORAGE);
+  const legacyPcKeys = rawPc ? (safeParse<VaultPcKeys>(rawPc) as VaultPcKeys) : {};
+  const hasLegacyPcKeys = !!rawPc && hasAnyValue(legacyPcKeys);
+
+  // Always strip legacy plaintext secrets from localStorage, even if Keystore fails.
+  if (hasLegacyLinkSecrets) writeStorage(LINK_STORAGE, JSON.stringify(legacyLinkRaw));
+  if (rawPc) removeStorage(PC_KEYS_STORAGE);
+
+  if (!phone) return; // non-Android: no vault, no secrets kept
+
+  if (!secretsTouched) cache.linkSecrets = { ...legacyLinkSecrets, ...(fromVault.linkSecrets ?? {}) };
+  if (!pcKeysTouched) cache.pcKeys = { ...legacyPcKeys, ...(fromVault.pcKeys ?? {}) };
+
+  if (hasLegacyLinkSecrets || hasLegacyPcKeys) {
+    try {
+      await persistVault();
+      setVaultError(null);
+    } catch {
+      // Keystore write failed: the plaintext copy is already gone. Keep the
+      // secrets in memory for this session and warn the user.
+      setVaultError('migrate');
+    }
+  }
+}
+
+export function getLinkSecrets(): LinkSecrets {
+  if (!onPhoneApp()) return {};
+  return { ...cache.linkSecrets };
+}
+
+/**
+ * Save link secrets. On Android they go to Keystore; the public link fields go
+ * to localStorage without any secret. Rejects when secure storage is unavailable.
+ */
+export async function saveLinkSecrets(
+  secrets: LinkSecrets,
+  publicPart?: Record<string, unknown>,
+  _full?: unknown,
+): Promise<void> {
+  if (publicPart) writeStorage(LINK_STORAGE, JSON.stringify(publicPart));
+  if (!onPhoneApp()) {
+    if (hasAnyValue(secrets)) {
+      setVaultError('write');
+      throw new Error('Secure storage unavailable');
+    }
+    return;
+  }
+  const previous = { ...cache.linkSecrets };
+  secretsTouched = true;
+  cache.linkSecrets = { ...secrets };
+  try {
+    await persistVault();
+    setVaultError(null);
+  } catch {
+    cache.linkSecrets = previous; // not saved: keep the last valid state
+    setVaultError('write');
+    throw new Error('Secure storage unavailable');
+  }
+}
+
+export function getPhonePairKey(): string {
+  if (!onPhoneApp()) return '';
+  return cache.linkSecrets.key || '';
+}
+
+export function readVaultPcKeys(): VaultPcKeys {
+  if (!onPhoneApp()) return {};
+  return { ...cache.pcKeys };
+}
+
+/** Store copied PC keys. Rejects without writing plaintext when secure storage is unavailable. */
+export async function writeVaultPcKeys(pc: VaultPcKeys): Promise<void> {
+  if (!onPhoneApp()) {
+    if (hasAnyValue(pc)) {
+      setVaultError('write');
+      throw new Error('Secure storage unavailable');
+    }
+    return;
+  }
+  const previous = { ...cache.pcKeys };
+  pcKeysTouched = true;
+  cache.pcKeys = { ...pc };
+  try {
+    await persistVault();
+    setVaultError(null);
+  } catch {
+    cache.pcKeys = previous;
+    setVaultError('write');
+    throw new Error('Secure storage unavailable');
+  }
+}
+
+export async function clearVaultPcKeys(): Promise<void> {
+  if (typeof localStorage !== 'undefined') removeStorage(PC_KEYS_STORAGE);
+  if (!onPhoneApp()) return;
+  pcKeysTouched = true;
+  cache.pcKeys = {};
+  try {
+    await persistVault();
+    setVaultError(null);
+  } catch {
+    setVaultError('write');
+  }
+}
+
+/** Test helper: clear in-memory vault cache between unit tests. */
+export function resetVaultCache(): void {
+  cache = { linkSecrets: {}, pcKeys: {} };
+  secretsTouched = false;
+  pcKeysTouched = false;
+  writeChain = Promise.resolve();
+  lastError = null;
+  errorListeners.clear();
+}
