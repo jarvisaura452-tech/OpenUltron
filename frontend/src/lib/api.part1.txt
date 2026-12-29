@@ -1,0 +1,109 @@
+import type { ModelInfo, SavingsData, ServerInfo } from '../types';
+import { serializeToolCallArguments } from './tool-call';
+import { timeZoneHeaders } from './timezone';
+import { getPhonePairKey } from './vault';
+
+// ---------------------------------------------------------------------------
+// Supabase config
+// ---------------------------------------------------------------------------
+
+declare global {
+  interface Window {
+    __TAURI_INTERNALS__?: unknown;
+  }
+}
+
+export const isTauri = () => typeof window !== 'undefined' && !!window.__TAURI_INTERNALS__;
+
+export type CloudKeyStatus = Record<string, boolean>;
+
+export async function getCloudKeyStatus(): Promise<CloudKeyStatus> {
+  if (!isTauri()) return {};
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const rows = await invoke<Array<{ key: string; set: boolean }>>('get_cloud_key_status');
+    return Object.fromEntries(rows.map((row) => [row.key, row.set]));
+  } catch (e: any) {
+    throw new Error(e?.message ?? e ?? 'Failed to read cloud key status');
+  }
+}
+
+export async function saveCloudKey(keyName: string, keyValue: string): Promise<void> {
+  if (!isTauri()) {
+    throw new Error('Cloud API keys can be saved in the desktop app only.');
+  }
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('save_cloud_key', { keyName, keyValue });
+  } catch (e: any) {
+    throw new Error(e?.message ?? e ?? 'Failed to save cloud key');
+  }
+}
+
+// Cached API base URL fetched from the Tauri backend at startup.
+// This avoids hardcoding the port — the Rust backend is the single
+// source of truth for ULTRON_PORT.
+let _tauriApiBase: string | null = null;
+
+/** Pre-fetch the API base URL from the Tauri backend (call once at init). */
+export async function initApiBase(): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    _tauriApiBase = await invoke<string>('get_api_base');
+  } catch {
+    // Command may not exist on older builds; fall through to default.
+  }
+}
+
+const DESKTOP_API_FALLBACK = 'http://127.0.0.1:8000';
+
+const getSettingsApiUrl = (): string => {
+  try {
+    const raw = localStorage.getItem('openjarvis-settings');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed.apiUrl) return parsed.apiUrl.replace(/\/+$/, '');
+    }
+  } catch {}
+  return '';
+};
+
+export const getBase = (): string => {
+  const settingsUrl = getSettingsApiUrl();
+  if (settingsUrl) return settingsUrl;
+  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
+  if (isTauri()) return _tauriApiBase || DESKTOP_API_FALLBACK;
+  return '';
+};
+
+// Local server API key (OPENJARVIS_API_KEY). When `ultron serve` is started
+// with a key, AuthMiddleware 401s every /v1 and /api request that lacks a
+// Bearer token — so the frontend must send it (#266).
+// Security: the key is kept in memory for this session only and is NEVER
+// written to localStorage. An optional build-time env override still works.
+let _serverApiKey = '';
+
+/** Remove any legacy plaintext apiKey from the settings blob; keep it in memory for this session. */
+export function migrateLegacyApiKey(): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const raw = localStorage.getItem('openjarvis-settings');
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || !('apiKey' in parsed)) return;
+    const legacy = parsed.apiKey;
+    if (typeof legacy === 'string' && legacy && !_serverApiKey) _serverApiKey = legacy;
+    delete parsed.apiKey;
+    if (Object.keys(parsed).length) localStorage.setItem('openjarvis-settings', JSON.stringify(parsed));
+    else localStorage.removeItem('openjarvis-settings');
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Set the local server key for this session (memory only; nothing is persisted). */
+export function setApiKey(key: string): void {
+  _serverApiKey = key.trim();
+  migrateLegacyApiKey();
+}
